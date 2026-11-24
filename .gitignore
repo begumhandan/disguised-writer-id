@@ -1,0 +1,28 @@
+# Veri (lisans gereği depoya konmaz)
+data/
+*.tif
+*.tgz
+*.npz
+*.npy
+
+# Model ağırlıkları
+*.pt
+*.pth
+*.safetensors
+ckpt/
+
+# Gizli anahtarlar
+kaggle.json
+access_token
+.env
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Sistem
+.DS_Store
+Thumbs.db
