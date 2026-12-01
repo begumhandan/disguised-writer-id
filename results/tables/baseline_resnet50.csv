@@ -1,0 +1,5 @@
+senaryo,yontem,top1,top5,top10,mrr
+A_dogal->kilik,"ResNet50 (ImageNet, ince ayarsız)",6.1,22.3,33.1,15.5
+B_p1->p4,"ResNet50 (ImageNet, ince ayarsız)",27.0,56.8,70.3,41.5
+C_kilik->kilik,"ResNet50 (ImageNet, ince ayarsız)",27.0,50.0,64.2,37.9
+D_dogal->buyukharf,"ResNet50 (ImageNet, ince ayarsız)",7.4,23.6,32.4,15.0
