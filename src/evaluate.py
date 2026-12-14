@@ -72,18 +72,24 @@ def scenario_sets(pages, writers):
     return out
 
 
-def evaluate_embeddings(emb, pages, writers):
-    """Gömme (embedding) tabanlı yöntemler için: her sayfa kümesi, yama gömmelerinin
-    L2-normalize ortalamasıyla temsil edilir; benzerlik = kosinüs.
-    emb: (yazar, sayfa) -> L2-normalize gömmeler [n, d] (numpy)."""
+def embedding_ranks(emb, pages, writers):
+    """Gömme (embedding) tabanlı yöntemler için her senaryoda yazar başına doğru sıra.
+    Her sayfa kümesi, yama gömmelerinin L2-normalize ortalamasıyla temsil edilir; benzerlik = kosinüs.
+    emb: (yazar, sayfa) -> L2-normalize gömmeler [n, d] (numpy).
+    Döner: {senaryo: sıralar [len(writers)]} (eşleştirilmiş istatistik testleri için)."""
     def vec(parts, w):
         e = np.concatenate([emb[(w, p)][idx] for p, idx in parts])
         v = e.mean(0)
         return v / (np.linalg.norm(v) + 1e-12)
 
-    res = {}
+    out = {}
     for s, d in scenario_sets(pages, writers).items():
         G = np.stack([vec(d[w][0], w) for w in writers])
         Q = np.stack([vec(d[w][1], w) for w in writers])
-        res[s] = metrics(ranks_from_scores(Q @ G.T))
-    return res
+        out[s] = ranks_from_scores(Q @ G.T)
+    return out
+
+
+def evaluate_embeddings(emb, pages, writers):
+    """embedding_ranks sonuçlarından Top-k ve MRR."""
+    return {s: metrics(r) for s, r in embedding_ranks(emb, pages, writers).items()}
