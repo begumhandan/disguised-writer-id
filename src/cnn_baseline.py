@@ -42,8 +42,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--patches", default="data/patches_v1")
     ap.add_argument("--out", default="results/tables")
+    ap.add_argument("--logs", default="results/logs", help="yazar başına sıraların yazılacağı klasör")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    os.makedirs(a.logs, exist_ok=True)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("Cihaz:", dev)
 
@@ -53,7 +55,9 @@ def main():
     model = timm.create_model("resnet50", pretrained=True, num_classes=0).to(dev).eval()
     emb = embed_all(model, pages, dev)
 
-    res = ev.evaluate_embeddings(emb, pages, TE)
+    ranks = ev.embedding_ranks(emb, pages, TE)
+    pd.DataFrame(ranks, index=pd.Index(TE, name="yazar")).to_csv(os.path.join(a.logs, "ranks_resnet50.csv"))
+    res = {s: ev.metrics(r) for s, r in ranks.items()}
     df = pd.DataFrame(res).T.round(1)
     df.index.name = "senaryo"
     df.insert(0, "yontem", "ResNet50 (ImageNet, ince ayarsız)")

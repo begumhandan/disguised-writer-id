@@ -205,8 +205,9 @@ class Scorer:
         return self.sign * np.concatenate(out)
 
 
-def identify(scorer, gal, qry, writers):
-    """Ortalama kuralı: yazar skoru = tüm sorgu-referans çiftlerinin SVM skorlarının ortalaması."""
+def identify(scorer, gal, qry, writers, return_ranks=False):
+    """Ortalama kuralı: yazar skoru = tüm sorgu-referans çiftlerinin SVM skorlarının ortalaması.
+    return_ranks=True -> ölçütler yerine yazar başına doğru sıra (eşleştirilmiş testler için)."""
     G = np.concatenate([gal[w] for w in writers]).astype(np.float32)
     seg = np.concatenate([np.full(len(gal[w]), i) for i, w in enumerate(writers)])
     cnt = np.bincount(seg, minlength=len(writers))
@@ -215,7 +216,8 @@ def identify(scorer, gal, qry, writers):
         Q = np.asarray(qry[w], np.float32)
         s = scorer(np.abs(Q[:, None, :] - G[None]).reshape(-1, G.shape[1])).reshape(len(Q), len(G)).mean(0)
         S[qi] = np.bincount(seg, weights=s, minlength=len(writers)) / cnt
-    return ev.metrics(ev.ranks_from_scores(S))
+    r = ev.ranks_from_scores(S)
+    return r if return_ranks else ev.metrics(r)
 
 
 def halves_for(variant, F, POS, w):
@@ -231,15 +233,17 @@ def halves_for(variant, F, POS, w):
 
 
 def run_scenarios(scorer, F, POS, writers, variant, k, rng):
+    """Döner: {senaryo: yazar başına doğru sıra}"""
     nat = {w: sample(np.concatenate([F[(w, "p1")], F[(w, "p4")]]), k, rng) for w in writers}
     h = {w: halves_for(variant, F, POS, w) for w in writers}
+    idr = lambda g, q: identify(scorer, g, q, writers, return_ranks=True)
     return {
-        "A_dogal->kilik": identify(scorer, nat, {w: sample(F[(w, "p3")], k, rng) for w in writers}, writers),
-        "B_p1->p4": identify(scorer, {w: sample(F[(w, "p1")], k, rng) for w in writers},
-                             {w: sample(F[(w, "p4")], k, rng) for w in writers}, writers),
-        "C_kilik->kilik": identify(scorer, {w: sample(h[w][0], k, rng) for w in writers},
-                                   {w: sample(h[w][1], k, rng) for w in writers}, writers),
-        "D_dogal->buyukharf": identify(scorer, nat, {w: sample(F[(w, "p2")], k, rng) for w in writers}, writers),
+        "A_dogal->kilik": idr(nat, {w: sample(F[(w, "p3")], k, rng) for w in writers}),
+        "B_p1->p4": idr({w: sample(F[(w, "p1")], k, rng) for w in writers},
+                        {w: sample(F[(w, "p4")], k, rng) for w in writers}),
+        "C_kilik->kilik": idr({w: sample(h[w][0], k, rng) for w in writers},
+                              {w: sample(h[w][1], k, rng) for w in writers}),
+        "D_dogal->buyukharf": idr(nat, {w: sample(F[(w, "p2")], k, rng) for w in writers}),
     }
 
 
@@ -253,8 +257,10 @@ def main():
     ap.add_argument("--Cs", default="1,10,100")
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--k", type=int, default=9)
+    ap.add_argument("--logs", default="results/logs", help="yazar başına sıraların yazılacağı klasör")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    os.makedirs(a.logs, exist_ok=True)
     print("SVM skorlama cihazı:", DEV)
 
     split = ev.load_split(a.patches)
@@ -277,8 +283,10 @@ def main():
     # ---- Test: --seeds tekrar ----
     rows = []
     for s in tqdm(range(a.seeds), desc="test tekrarları"):
-        res = run_scenarios(best[2], F, POS, TE, a.variant, a.k, np.random.default_rng(s))
-        rows += [{"senaryo": sc, "seed": s, **m} for sc, m in res.items()]
+        ranks = run_scenarios(best[2], F, POS, TE, a.variant, a.k, np.random.default_rng(s))
+        pd.DataFrame(ranks, index=pd.Index(TE, name="yazar")).to_csv(
+            os.path.join(a.logs, f"ranks_lpq_{a.variant}_s{s}.csv"))
+        rows += [{"senaryo": sc, "seed": s, **ev.metrics(r)} for sc, r in ranks.items()]
     R = pd.DataFrame(rows)
     name = "LPQ+SVM (ham yama)" if a.variant == "patch" else "LPQ+SVM (doku bloğu)"
     R.insert(0, "yontem", name)

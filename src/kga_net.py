@@ -13,12 +13,22 @@ Mevcut yaklaşımlar kılığa yalnızca "dayanmaya" çalışır. KGA-Net kılı
    TOPLAMSAL olarak etkidiği bir koordinat sistemi öğrenir; iki sayfanın stil ortalamaları
    farkı, aralarındaki göreli kılığı (Δθ) verir. Eğitimde gerçek kılıklı sayfa (p3) YOKTUR;
    kılık, parametresi bilinen benzetimle (eğim/ölçek/kalem/bağlantı kopukluğu) üretilir.
-3. Test anında kılığı geri alma: sorgu belgesi her aday yazarla karşılaştırılırken
+3. Kılık-Koşullu Geri Alma Modülü (KKGM, öğrenilen):
+       h' = h + g(h, Δ)
+   Omurga özelliğini (h, 512-b) ve göreli kılık vektörünü (Δ, 4-b) alır; FiLM koşullandırmalı
+   artık (residual) bir MLP ile kılığı ÖĞRENEREK geri alır. Modül adaya yalnızca 4 sayılık kılık
+   farkı üzerinden koşullanır, adayın kimlik bilgisini görmez; dolayısıyla bir sorguyu keyfi
+   bir adaya "benzetemez". Eğitim: bozulmuş görünümün geri alınmış gömmesi, aynı yamanın doğal
+   görünümünün gömmesine yaklaştırılır (geri alma tutarlılık kaybı) ve SupCon'a katılır.
+   Koşul vektörü olarak yarı yarıya gerçek Δθ, yarı yarıya stil başının tahmini kullanılır
+   (testte yalnızca tahmin vardır).
+4. Test anında kılığı geri alma: sorgu belgesi her aday yazarla karşılaştırılırken
        Δ = s̄(sorgu) - s̄(adayın referansı)
    tahmin edilir, sorgu yamalarına -Δ dönüşümü uygulanır (yani aday "kılık yaptıysa"
    kılığı geri alınır) ve yazar gömmeleri öyle karşılaştırılır. Hesap için -Δ, sabit bir
-   ızgaraya yuvarlanır (eğim 7 x dikey ölçek 5 = 35 dönüşüm).
-4. Açıklanabilir çıktı: her test yazarı için tahmini kılık (Δeğim, Δboyut, Δkalınlık)
+   ızgaraya yuvarlanır (eğim 7 x dikey ölçek 5 = 35 dönüşüm). Bu "elle geri alma" ablasyondur;
+   asıl skor KKGM ile özellik uzayında, aday başına Δ ile hesaplanır.
+5. Açıklanabilir çıktı: her test yazarı için tahmini kılık (Δeğim, Δboyut, Δkalınlık)
    kaydedilir; bu tahminler insan etiketleriyle (results/labels) karşılaştırılabilir.
 
 Değerlendirme baseline'larla aynı src/evaluate.py senaryolarıyla yapılır (148 test yazarı);
@@ -45,23 +55,46 @@ sys.path.insert(0, os.path.dirname(__file__))
 import evaluate as ev  # noqa: E402
 from train_model import TRAIN_PAGES, make_batch, norm, supcon, val_score  # noqa: E402
 
-HP = dict(steps=4000, P=16, K=9, lr=3e-4, temp=0.1, w_eq=1.0, log_every=1000)
+HP = dict(steps=4000, P=16, K=9, lr=3e-4, temp=0.1, w_eq=1.0, w_undo=1.0, log_every=1000)
 SH_GRID = np.linspace(-0.5, 0.5, 7)          # test anı geri alma ızgarası: eğim
 LY_GRID = np.linspace(-0.3, 0.3, 5)          # dikey ölçek (log)
 STYLE_NAMES = ["egim", "log_yatay_olcek", "log_dikey_olcek", "kalinlik"]
 
 
 # ----------------------------------------------------------------------------- model
+class UndoModule(nn.Module):
+    """KKGM: h' = h + W2 · ReLU( (1+γ(Δ)) ⊙ LN(W1 h) + β(Δ) ).  Son katman sıfırla başlar (başta özdeşlik)."""
+    def __init__(self, d=512, hid=512):
+        super().__init__()
+        self.w1, self.ln = nn.Linear(d, hid), nn.LayerNorm(hid)
+        self.film = nn.Sequential(nn.Linear(4, 64), nn.ReLU(), nn.Linear(64, 2 * hid))
+        self.w2 = nn.Linear(hid, d)
+        nn.init.zeros_(self.w2.weight)
+        nn.init.zeros_(self.w2.bias)
+
+    def forward(self, h, delta):
+        g, b = self.film(delta).chunk(2, -1)
+        return h + self.w2(F.relu((1 + g) * self.ln(self.w1(h)) + b))
+
+
 class KGANet(nn.Module):
     def __init__(self):
         super().__init__()
         self.bb = timm.create_model("resnet18", pretrained=True, num_classes=0, in_chans=1)
         self.proj = nn.Sequential(nn.Linear(512, 512), nn.BatchNorm1d(512), nn.ReLU(), nn.Linear(512, 256))
         self.style = nn.Sequential(nn.Linear(512, 256), nn.ReLU(), nn.Linear(256, 4))
+        self.undo = UndoModule()
+
+    def embed_h(self, h):
+        return F.normalize(self.proj(h), dim=1)
 
     def both(self, x):
         h = self.bb(x)
-        return F.normalize(self.proj(h), dim=1), self.style(h)
+        return self.embed_h(h), self.style(h)
+
+    def all3(self, x):
+        h = self.bb(x)
+        return h, self.embed_h(h), self.style(h)
 
     def forward(self, x):                    # train_model.val_score / embed_pages ile uyumlu
         return self.both(x)[0]
@@ -131,20 +164,26 @@ def train(seed, data, a, dev):
         x, yw, _ = make_batch(Dtr, TR, rng, cfg["P"], cfg["K"], dev)
         x1, th1 = disguise(x, strong=False)          # neredeyse doğal görünüm
         x2, th2 = disguise(x, strong=True)           # kılık benzetimi (parametresi bilinen)
-        with torch.autocast("cuda", dtype=torch.float16):
-            z, s = net.both(norm(torch.cat([x1, x2])))
-        z, s = z.float(), s.float()
         n = len(x)
-        loss_c = supcon(z, torch.cat([yw, yw]), cfg["temp"])
-        loss_eq = F.smooth_l1_loss(s[n:] - s[:n], th2 - th1, beta=0.05)
-        loss = loss_c + cfg["w_eq"] * loss_eq
+        with torch.autocast("cuda", dtype=torch.float16):
+            h, z, s = net.all3(norm(torch.cat([x1, x2])))
+            z, s = z.float(), s.float()
+            # KKGM koşulu: yarı gerçek Δθ, yarı stil başının tahmini (testte yalnızca tahmin var)
+            d_true, d_est = th2 - th1, (s[n:] - s[:n]).detach()
+            use_true = (torch.rand(n, 1, device=dev) < 0.5).float()
+            delta = use_true * d_true + (1 - use_true) * d_est
+            zu = net.embed_h(net.undo(h[n:].float(), delta)).float()      # geri alınmış kılıklı görünüm
+        loss_c = supcon(torch.cat([z, zu]), torch.cat([yw, yw, yw]), cfg["temp"])
+        loss_eq = F.smooth_l1_loss(s[n:] - s[:n], d_true, beta=0.05)
+        loss_undo = (1 - (zu * z[:n].detach()).sum(1)).mean()          # geri alma tutarlılık kaybı
+        loss = loss_c + cfg["w_eq"] * loss_eq + cfg["w_undo"] * loss_undo
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.step(opt)
         scaler.update()
         sched.step()
         if step % cfg["log_every"] == 0:
-            log.append({"step": step, "loss_c": loss_c.item(), "loss_eq": loss_eq.item(),
+            log.append({"step": step, "loss_c": loss_c.item(), "loss_eq": loss_eq.item(), "loss_undo": loss_undo.item(),
                         "val_mrr": val_score(net, Dva, VA, dev), "eq_hata_val": eq_error(net, Dva, dev),
                         "dk": (time.time() - t0) / 60})
             print(log[-1])
@@ -172,18 +211,20 @@ def eq_error(net, Dva, dev, n=512, seed=7):
 # ----------------------------------------------------------------------------- test (geri almalı)
 @torch.no_grad()
 def embed_all(net, pages, dev, grid_pages, bs=256):
-    """Döner: Z[(w,p)] (n,256), S[(w,p)] (n,4), ZG[(w,p)] (G,n,256) yalnızca grid_pages için."""
+    """Döner: Z[(w,p)] (n,256), S[(w,p)] (n,4), H[(w,p)] (n,512) omurga özelliği,
+    ZG[(w,p)] (G,n,256) yalnızca grid_pages için (elle geri alma ızgarası)."""
     net.eval()
     grid = [(sh, ly) for sh in SH_GRID for ly in LY_GRID]
-    Z, S, ZG = {}, {}, {}
+    Z, S, H, ZG = {}, {}, {}, {}
     for (w, p), (x, _) in tqdm(pages.items(), desc="gömme + geri alma ızgarası"):
-        zs, ss, zg = [], [], []
+        zs, ss, hs, zg = [], [], [], []
         for i in range(0, len(x), bs):
             b = torch.from_numpy(x[i:i + bs]).to(dev).float().div(255).unsqueeze(1)
             with torch.autocast("cuda", dtype=torch.float16):
-                z, s = net.both(norm(b))
+                h, z, s = net.all3(norm(b))
             zs.append(z.float().cpu())
             ss.append(s.float().cpu())
+            hs.append(h.float().cpu())
             if p in grid_pages:
                 row = []
                 for sh, ly in grid:
@@ -191,11 +232,11 @@ def embed_all(net, pages, dev, grid_pages, bs=256):
                     with torch.autocast("cuda", dtype=torch.float16):
                         row.append(net(norm(1 - warp(b, th))).float().cpu())
                 zg.append(torch.stack(row))
-        Z[(w, p)], S[(w, p)] = torch.cat(zs).numpy(), torch.cat(ss).numpy()
+        Z[(w, p)], S[(w, p)], H[(w, p)] = torch.cat(zs).numpy(), torch.cat(ss).numpy(), torch.cat(hs).numpy()
         if p in grid_pages:
             ZG[(w, p)] = torch.cat(zg, 1).numpy()
     net.train()
-    return Z, S, ZG
+    return Z, S, H, ZG
 
 
 def nearest_grid(neg_delta):
@@ -209,8 +250,13 @@ def l2n(v):
     return v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-12)
 
 
-def kga_ranks(Z, S, ZG, pages, writers):
-    """Her senaryo için iki skor: 'ham' (geri almasız) ve 'geri_alma' (aday-özel kılık geri alma)."""
+@torch.no_grad()
+def kga_ranks(net, Z, S, H, ZG, pages, writers, dev):
+    """Her senaryo için üç skor:
+       'ham'    : geri almasız (yalnızca kılıktan bağımsız gömme)
+       'izgara' : elle geri alma (görüntüye aday-özel -Δ geometrik dönüşüm, ızgara)  [ablasyon]
+       'kkgm'   : öğrenilen Kılık-Koşullu Geri Alma Modülü ile aday-özel geri alma   [asıl model]"""
+    net.eval()
     sets = ev.scenario_sets(pages, writers)
     out = {}
     for sc, d in sets.items():
@@ -224,12 +270,54 @@ def kga_ranks(Z, S, ZG, pages, writers):
                            for w in writers]))
         S_raw = Qz @ Rz.T
         S_inv = np.zeros_like(S_raw)
-        for i in range(len(writers)):
-            delta = Qs[i][None] - Rs                                   # (aday, 4)
+        S_mod = np.zeros_like(S_raw)
+        Rz_t = torch.from_numpy(Rz).to(dev)
+        for i, w in enumerate(writers):
+            delta = Qs[i][None] - Rs                                   # (aday, 4): "bu aday yazdıysa kılık"
             g = nearest_grid(-delta[:, [0, 2]])                        # eğim, dikey ölçek
             S_inv[i] = (Qg[i, g] * Rz).sum(1)
-        out[sc] = {"ham": ev.ranks_from_scores(S_raw), "geri_alma": ev.ranks_from_scores(S_inv)}
+            hq = torch.from_numpy(cat(H, d[w][1], w)).to(dev)          # (n, 512) sorgu yamaları
+            dt = torch.from_numpy(delta.astype(np.float32)).to(dev)   # (C, 4)
+            n, C = len(hq), len(dt)
+            hu = net.undo(hq[None].expand(C, n, 512).reshape(-1, 512),
+                          dt[:, None].expand(C, n, 4).reshape(-1, 4))
+            zu = F.normalize(net.embed_h(hu).view(C, n, -1).mean(1), dim=1)   # aday başına geri alınmış sayfa vektörü
+            S_mod[i] = (zu * Rz_t).sum(1).cpu().numpy()
+        out[sc] = {"ham": ev.ranks_from_scores(S_raw), "izgara": ev.ranks_from_scores(S_inv),
+                   "kkgm": ev.ranks_from_scores(S_mod),
+                   "_skor": {"ham": S_raw, "izgara": S_inv, "kkgm": S_mod}}
+    net.train()
     return out
+
+
+@torch.no_grad()
+def style_diagnostics(net, pages, writers, dev, n_per=8, seed=11):
+    """Stil başının bilinen sentetik kılığı ne kadar doğru ölçtüğü (test yazarlarının DOĞAL sayfaları,
+    p3 kullanılmaz): parametre başına MAE ve Pearson korelasyonu."""
+    net.eval()
+    g = np.random.default_rng(seed)
+    xs = []
+    for w in writers:
+        for p in ("p1", "p4"):
+            a = pages[(w, p)][0]
+            xs.append(a[g.permutation(len(a))[:n_per // 2]])
+    x = torch.from_numpy(np.concatenate(xs)).float().div(255).unsqueeze(1)
+    torch.manual_seed(seed)
+    P, T = [], []
+    for i in range(0, len(x), 256):
+        b = x[i:i + 256].to(dev)
+        b1, t1 = disguise(b, False)
+        b2, t2 = disguise(b, True)
+        with torch.autocast("cuda", dtype=torch.float16):
+            s1, s2 = net.both(norm(b1))[1].float(), net.both(norm(b2))[1].float()
+        P.append((s2 - s1).cpu())
+        T.append((t2 - t1).cpu())
+    P, T = torch.cat(P).numpy(), torch.cat(T).numpy()
+    net.train()
+    rows = [{"parametre": k, "MAE": float(np.abs(P[:, j] - T[:, j]).mean()),
+             "pearson_r": float(np.corrcoef(P[:, j], T[:, j])[0, 1]), "n_yama": len(P)}
+            for j, k in enumerate(STYLE_NAMES)]
+    return pd.DataFrame(rows)
 
 
 def disguise_estimates(S, writers):
@@ -252,8 +340,9 @@ def main():
     ap.add_argument("--ckpt", default="ckpt")
     ap.add_argument("--steps", type=int, default=HP["steps"])
     ap.add_argument("--w_eq", type=float, default=HP["w_eq"])
+    ap.add_argument("--w_undo", type=float, default=HP["w_undo"])
     a = ap.parse_args()
-    HP["steps"], HP["w_eq"] = a.steps, a.w_eq
+    HP["steps"], HP["w_eq"], HP["w_undo"] = a.steps, a.w_eq, a.w_undo
     for d in (a.out, a.logs, a.ckpt):
         os.makedirs(d, exist_ok=True)
     dev = torch.device("cuda")
@@ -276,11 +365,16 @@ def main():
         torch.save(net.state_dict(), os.path.join(a.ckpt, f"kga_s{seed}.pt"))
         pd.DataFrame(log).to_csv(os.path.join(a.logs, f"log_kga_s{seed}.csv"), index=False)
 
-        Z, S, ZG = embed_all(net, Dte, dev, grid_pages={"p2", "p3", "p4"})
-        R = kga_ranks(Z, S, ZG, Dte, TE)
+        Z, S, H, ZG = embed_all(net, Dte, dev, grid_pages={"p2", "p3", "p4"})
+        R = kga_ranks(net, Z, S, H, ZG, Dte, TE, dev)
         disguise_estimates(S, TE).round(4).to_csv(os.path.join(a.logs, f"kga_kilik_tahmin_s{seed}.csv"))
+        diag = style_diagnostics(net, Dte, TE, dev)
+        diag.round(4).to_csv(os.path.join(a.logs, f"kga_stil_tani_s{seed}.csv"), index=False)
+        print("Stil başı tanılama (sentetik kılık, test yazarlarının doğal sayfaları):\n", diag.round(3).to_string(index=False))
+        np.savez_compressed(os.path.join(a.logs, f"kga_skorlar_s{seed}.npz"), yazarlar=np.array(TE),
+                            **{f"{sc}|{v}": R[sc]["_skor"][v] for sc in ev.SCENARIOS for v in R[sc]["_skor"]})
         res = []
-        for variant, name in [("ham", "kga_ham"), ("geri_alma", "kga")]:
+        for variant, name in [("ham", "kga_ham"), ("izgara", "kga_izgara"), ("kkgm", "kga")]:
             ranks = {sc: R[sc][variant] for sc in ev.SCENARIOS}
             pd.DataFrame(ranks, index=pd.Index(TE, name="yazar")).to_csv(
                 os.path.join(a.logs, f"ranks_{name}_s{seed}.csv"))
