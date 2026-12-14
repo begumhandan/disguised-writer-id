@@ -46,9 +46,11 @@ def p3_halves(pos):
 
 def ranks_from_scores(S):
     """S[i, j]: i. yazarın sorgusu ile j. yazarın referansı arasındaki benzerlik.
-    Doğru eşleşme köşegendedir. Döner: her sorgu için doğru yazarın sırası."""
+    Doğru eşleşme köşegendedir. Döner: her sorgu için doğru yazarın sırası.
+    Eşitlikler kötümser çözülür (doğru yazarla aynı skoru alan her aday onun önünde sayılır);
+    böylece çökmüş, sabit çıktılı bir model yapay olarak %100 alamaz."""
     S = np.asarray(S, dtype=np.float64)
-    return (S > np.diag(S)[:, None]).sum(1) + 1
+    return (S >= np.diag(S)[:, None]).sum(1)
 
 
 def metrics(ranks):
