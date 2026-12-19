@@ -158,8 +158,8 @@ class Demo:
 
     def run(self, mode, writer, page, upload, firemaker_form):
         if mode == "Veri setinden seç":
-            if not writer:
-                raise ValueError("Bir yazar seçin.")
+            if writer not in self.writers:
+                raise ValueError(f"{writer} test kümesinde değil; test yazarlarından birini seçin (ör. {self.writers[0]}).")
             v = self.Qcache[f"q_{writer}_{page}"]
             q = (v[:256], v[256:512], v[512:])
             pf = page_file(self.root, writer, page)
@@ -256,6 +256,9 @@ def main():
     a = ap.parse_args()
     demo = Demo(a)
     if a.selftest:
+        if a.selftest not in demo.writers:
+            print(f"{a.selftest} test kümesinde değil; {demo.writers[0]} ile deneniyor.")
+            a.selftest = demo.writers[0]
         _, md, tab, _ = demo.run("Veri setinden seç", a.selftest, "p3", None, True)
         print(md)
         print(tab.to_string(index=False))
