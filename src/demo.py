@@ -108,8 +108,10 @@ def thumb(a, width=700):
 
 def kilik_metni(dl):
     """Δ (sorgu - aday) -> okunur kılık tahmini."""
+    # s, içerik küçüldükçe artar (eşdeğişkenlik: büyük ölçek parametresi = daha küçük yazı),
+    # bu yüzden sorgunun adaya göre boyut değişimi exp(-Δ) - 1 (eksi = küçülme).
     egim = math.degrees(math.atan(dl[0]))
-    yatay, dikey = (math.exp(dl[1]) - 1) * 100, (math.exp(dl[2]) - 1) * 100
+    yatay, dikey = (math.exp(-dl[1]) - 1) * 100, (math.exp(-dl[2]) - 1) * 100
     kalem = "kalınlaşmış" if dl[3] > 0.33 else "incelmiş" if dl[3] < -0.33 else "benzer"
     return egim, yatay, dikey, kalem
 
@@ -179,12 +181,14 @@ class Demo:
             eg, ya, di, ka = kilik_metni(delta[j])
             rows.append({"Sıra": r, "Yazar": self.writers[j], "Benzerlik": round(float(S[j]), 3),
                          "Görsel kol ağırlığı α": round(float(al[j]), 2), "Eğim farkı (°)": round(eg, 1),
-                         "Yatay boyut (%)": round(ya, 0), "Dikey boyut (%)": round(di, 0), "Kalem": ka})
+                         "Genişlik değişimi (%)": round(ya, 0), "Yükseklik değişimi (%)": round(di, 0), "Kalem": ka})
         tab = pd.DataFrame(rows)
 
-        j0 = order[0]
-        eg, ya, di, ka = kilik_metni(delta[j0])
-        siddet = float(np.linalg.norm(delta[j0][:3]))
+        top = order[:10]                                                    # gerçek yazar bilinmediği için
+        dmed = np.median(delta[top], 0)                                     # ilk 10 adaya göre ortanca kılık
+        eg, ya, di, ka = kilik_metni(dmed)
+        siddet = float(np.median(np.linalg.norm(delta[top][:, :3], axis=1)))
+        amed = float(np.median(al[top]))
         if siddet >= ESIK_YUKSEK:
             seviye, uyari = "YÜKSEK", ("⚠️ **Yüksek kılık tahmini.** Yazı biçimi doğal örneklerden belirgin biçimde "
                                       "değiştirilmiş görünüyor; bu düzeyde kılıkta sistemin isabeti düşer. "
@@ -195,14 +199,19 @@ class Demo:
         else:
             seviye, uyari = "DÜŞÜK", ("ℹ️ **Düşük kılık tahmini.** Yazı doğal örneklere yakın görünüyor; "
                                      "sıralama daha güvenilirdir ancak yine de uzman doğrulaması gerekir.")
-        md = [f"### Tahmini kılık (en olası adaya göre): **{seviye}**  (|Δ| = {siddet:.2f})",
-              f"- **Eğim:** {eg:+.1f}°  ·  **Yatay boyut:** {ya:+.0f}%  ·  **Dikey boyut:** {di:+.0f}%  ·  **Kalem:** {ka}",
-              f"- Kapı bu aday için görsel kola **α = {al[j0]:.2f}**, iskelet (topolojik) kola **{1 - al[j0]:.2f}** ağırlık verdi.",
+        md = [f"### Tahmini kılık (ilk 10 adaya göre ortanca): **{seviye}**  (|Δ| = {siddet:.2f})",
+              f"- **Eğim farkı:** {eg:+.1f}°  ·  **Genişlik:** {ya:+.0f}%  ·  **Yükseklik:** {di:+.0f}%  ·  **Kalem:** {ka}"
+              "  _(eksi = sorgudaki yazı küçülmüş)_",
+              f"- Kapı görsel kola ortanca **α = {amed:.2f}**, iskelet (topolojik) kola **{1 - amed:.2f}** ağırlık verdi.",
               "", uyari]
         if gercek is not None:
             rk = int(np.where(order == self.writers.index(gercek))[0][0]) + 1
+            jg = self.writers.index(gercek)
+            g_eg, g_ya, g_di, _ = kilik_metni(delta[jg])
             md += ["", f"**Doğrulama (gerçek yazar {gercek}):** sıralamada **{rk}.** sırada"
-                   + (" ✅" if rk <= 10 else " ❌ (ilk 10'da değil)")]
+                   + (" ✅" if rk <= 10 else " ❌ (ilk 10'da değil)"),
+                   f"- Gerçek yazara göre tahmini kılık: eğim {g_eg:+.1f}°, genişlik {g_ya:+.0f}%, yükseklik {g_di:+.0f}% "
+                   f"(|Δ| = {float(np.linalg.norm(delta[jg][:3])):.2f})"]
         md += ["", "_Karar destek çıktısıdır; kesin kimlik tespiti değildir. Gerçekçi kılıklı senaryoda doğru yazar "
                "ilk 10'da yaklaşık %45 oranında yer alır._"]
 
