@@ -47,7 +47,7 @@ import evaluate as ev  # noqa: E402
 import build_graphs as bg  # noqa: E402
 from train_model import TRAIN_PAGES, supcon  # noqa: E402
 
-HP = dict(steps=4000, P=16, K=9, lr=3e-4, temp=0.1, w_eq=1.0, w_aux=0.5, log_every=1000, edge_drop=0.1)
+HP = dict(steps=4000, P=16, K=9, lr=3e-4, temp=0.1, w_eq=1.0, w_aux=0.5, log_every=1000, edge_drop=0.1, elastic=0.0)
 ARCHS = ["cnn", "gnn", "toplam", "kapi_sabit", "kapi_kilik"]
 STYLE_NAMES = ["egim", "log_yatay_olcek", "log_dikey_olcek", "kalinlik"]
 P = 224
@@ -95,6 +95,15 @@ def sample_theta(B, strong, dev):
     return th, dict(rot=u(0.10 if strong else 0.03), tx=u(0.1), ty=u(0.1), con=u(0.2), bri=u(0.1), strong=strong)
 
 
+def elastic_field(B, dev, amp, cells=8):
+    """Harf biçimi bozması: düzgün (yumuşak) rastgele yer değiştirme alanı [B, P, P, 2], normalize birimde.
+    amp: en büyük kayma (normalize; 0.06 ≈ 7 piksel). Harflerin şeklini yerel olarak esnetir."""
+    if amp <= 0:
+        return None
+    f = (torch.rand(B, 2, cells, cells, device=dev) * 2 - 1) * amp
+    return F.interpolate(f, size=(P, P), mode="bicubic", align_corners=True).permute(0, 2, 3, 1)
+
+
 def affine(th, n):
     """grid_sample matrisi: çıktı koordinatı p -> girdi koordinatı A p + t (normalize [-1,1], (x,y) sırası)."""
     B, dev = th.shape[0], th.device
@@ -112,7 +121,10 @@ def affine(th, n):
 def disguise_image(x, th, n):
     A, t = affine(th, n)
     M = torch.cat([A, t[:, :, None]], 2)
-    ink = F.grid_sample(1 - x, F.affine_grid(M, x.shape, align_corners=False), align_corners=False)
+    grid = F.affine_grid(M, x.shape, align_corners=False)
+    if n.get("field") is not None:                          # elastik harf biçimi bozması (yalnız güçlü görünüm)
+        grid = grid + n["field"]
+    ink = F.grid_sample(1 - x, grid, align_corners=False)
     tk = th[:, 3].view(-1, 1, 1, 1)
     ink = torch.where(tk > 0.5, F.max_pool2d(ink, 3, 1, 1), torch.where(tk < -0.5, -F.max_pool2d(-ink, 3, 1, 1), ink))
     if n["strong"]:                                        # bağlantı kopukluğu: dar dikey boşluklar
@@ -133,6 +145,9 @@ def disguise_graph(nodes, nmask, edges, th, n, edge_drop):
     y, x = nodes[..., 0], nodes[..., 1]
     q = torch.stack([(2 * x + 1) / P - 1, (2 * y + 1) / P - 1], -1) - t[:, None]
     p = torch.einsum("bij,bnj->bni", Ai, q)
+    if n.get("field") is not None:                          # elastik alan: p ≈ A^-1(q - t - d(p)), bir sabit nokta adımı
+        dfield = F.grid_sample(n["field"].permute(0, 3, 1, 2), p[:, :, None, :], align_corners=False)[..., 0].permute(0, 2, 1)
+        p = torch.einsum("bij,bnj->bni", Ai, q - dfield)
     phi = torch.atan2(nodes[..., 6], nodes[..., 5]) / 2                     # çizgi yönü (x,y)
     d = torch.einsum("bij,bnj->bni", Ai, torch.stack([torch.cos(phi), torch.sin(phi)], -1))
     phi2 = 2 * torch.atan2(d[..., 1], d[..., 0])
@@ -248,6 +263,7 @@ def train(arch, seed, D, TR, a, dev, Dva=None, VA=None):
         n = len(x)
         th1, n1 = sample_theta(n, False, dev)
         th2, n2 = sample_theta(n, True, dev)
+        n2["field"] = elastic_field(n, dev, cfg["elastic"]) if torch.rand(()) < 0.7 else None
         x1, x2 = disguise_image(x, th1, n1), disguise_image(x, th2, n2)
         g1 = disguise_graph(nodes, nmask, edges, th1, n1, 0.0)
         g2 = disguise_graph(nodes, nmask, edges, th2, n2, cfg["edge_drop"])
@@ -356,8 +372,10 @@ def main():
     ap.add_argument("--out", default="results/tables")
     ap.add_argument("--logs", default="results/logs")
     ap.add_argument("--ckpt", default="ckpt")
+    ap.add_argument("--elastic", type=float, default=0.0, help="harf biçimi bozması genliği (0 = kapalı; öneri 0.06)")
     a = ap.parse_args()
     HP["steps"] = a.steps
+    HP["elastic"] = a.elastic
     for d in (a.out, a.logs, a.ckpt):
         os.makedirs(d, exist_ok=True)
     if not os.path.exists(a.graphs) or len(os.listdir(a.graphs)) < 1000:
@@ -378,7 +396,7 @@ def main():
     rows = []
     for seed in [int(s) for s in a.seeds.split(",")]:
         for arch in a.arch.split(","):
-            tag = f"hib_{arch}_s{seed}"
+            tag = f"hib_{arch}{'_el' if a.elastic > 0 else ''}_s{seed}"
             f = os.path.join(a.logs, f"sonuc_{tag}.csv")
             if os.path.exists(f):
                 print("atlandı (zaten var):", f)
