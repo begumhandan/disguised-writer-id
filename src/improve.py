@@ -246,6 +246,8 @@ def main():
             S_keep[(gname, meth, spl, sc)] = S
             R_keep[(gname, meth, spl, sc)] = rk
 
+    if not rows:
+        raise SystemExit("Hiç model bulunamadı: --ckpt_dir yolunu kontrol et (içinde hib_*_s*.pt olmalı)")
     T = pd.DataFrame(rows).round(1)
     T.to_csv(os.path.join(a.out, "iyilestirme_tum.csv"), index=False)
 
