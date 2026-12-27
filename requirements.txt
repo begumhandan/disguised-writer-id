@@ -9,3 +9,4 @@ tqdm
 joblib
 torch
 timm
+gradio>=4.0

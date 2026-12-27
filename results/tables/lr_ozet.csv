@@ -1,0 +1,13 @@
+,,,EER,EER,Cllr,Cllr,aynı_yazar_LR_lt1,aynı_yazar_LR_lt1,farkli_yazar_LR_gt1,farkli_yazar_LR_gt1,aynı_yazar_medyan_LR,aynı_yazar_medyan_LR,farkli_yazar_medyan_LR,farkli_yazar_medyan_LR
+,,,mean,std,mean,std,mean,std,mean,std,mean,std,mean,std
+model,senaryo,kalibrasyon,,,,,,,,,,,,
+Hibrit (kılık kapısı),A: doğal → kılıklı,aynı senaryo,25.222,1.893,0.756,0.002,22.973,1.911,28.115,0.268,2.702,0.052,0.433,0.003
+Hibrit (kılık kapısı),A: doğal → kılıklı,kılıksız (B) ile,25.222,1.893,3.941,0.021,73.986,1.433,2.671,0.156,0.044,0.003,0.0,0.0
+Hibrit (kılık kapısı),B: doğal → doğal,aynı senaryo,1.89,0.054,0.151,0.016,2.365,0.478,2.545,0.079,139.965,4.108,0.0,0.0
+Hibrit (kılık kapısı),C: kılıklı yarı sayfa,aynı senaryo,2.653,0.05,0.128,0.036,1.689,0.478,3.665,0.196,124.261,33.908,0.0,0.0
+Hibrit (kılık kapısı),D: doğal → büyük harf,aynı senaryo,14.072,0.065,0.483,0.012,9.797,0.478,16.401,0.262,7.307,0.85,0.066,0.003
+Yalnız CNN,A: doğal → kılıklı,aynı senaryo,23.396,0.468,0.727,0.004,20.27,0.0,26.328,0.216,2.972,0.09,0.378,0.009
+Yalnız CNN,A: doğal → kılıklı,kılıksız (B) ile,23.396,0.468,3.308,0.17,68.919,0.0,2.857,0.237,0.103,0.044,0.0,0.0
+Yalnız CNN,B: doğal → doğal,aynı senaryo,2.228,0.587,0.139,0.003,2.365,0.478,2.698,0.164,128.883,1.691,0.0,0.0
+Yalnız CNN,C: kılıklı yarı sayfa,aynı senaryo,2.764,0.148,0.111,0.003,1.689,0.478,3.776,0.026,133.46,38.946,0.0,0.0
+Yalnız CNN,D: doğal → büyük harf,aynı senaryo,13.63,0.015,0.48,0.014,9.797,0.478,16.503,0.275,7.445,0.261,0.065,0.007

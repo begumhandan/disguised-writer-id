@@ -42,7 +42,7 @@ Bölme **yazar-ayrıktır**: bir yazarın hiçbir sayfası birden fazla kümede 
 | Küme | Yazar sayısı | Kullanım |
 |---|---|---|
 | Eğitim | 80 | Model eğitimi (yalnızca p1, p2, p4) |
-| Doğrulama | 20 | Hiperparametre / model seçimi (yalnızca p1, p2, p4) |
+| Doğrulama | 20 | Hiperparametre / model seçimi (p1, p2, p4). Final aşamasında ayrıca test zamanı yönteminin seçimi ve kılıklı veriyle LR kalibrasyonu için bu 20 yazarın p3 sayfası |
 | Test | 150 → 148 | Yalnızca nihai değerlendirme |
 
 Oran, karşılaştırılan çalışmalarla [2], [3] aynıdır (100 eğitim / 150 test yazarı).
@@ -64,14 +64,14 @@ A senaryosunun sorgusu referansta da bulunacağından, ikisi gerekçesiyle test 
 |---|---|---|---|
 | **A (ana)** | p1 + p4 | p3 | **Gerçek adli durum:** elde doğal yazı var, belge kılıklı |
 | B | p1 | p4 | Kılıksız kontrol: yöntemin genel yazar tanıma gücü |
-| C | p3 üst yarı | p3 alt yarı | Literatürdeki protokol (kılık → kılık) |
+| C | p3 üst yarı | p3 alt yarı | Kılık içi kontrol (kılık → kılık) |
 | D | p1 + p4 | p2 | Kılıktan farklı bir stil değişimi (büyük harf) |
 
-**C senaryosu ve literatür:** Schomaker vd. [2] kılıklı sayfayı üst ve alt yarıya bölerek
-kendi içinde eşleştirmiştir. Bertolini vd. [3], [4] ile ilgili olarak yazar, kılık
-deneylerinde referans blokların kılıklı sayfanın kendisinden alındığını teyit etmiştir [5].
-Yani literatürdeki kılık sonuçları C senaryosuna karşılık gelir; A senaryosu bu veri
-setinde raporlanmamıştır.
+**C senaryosu:** kılıklı yazının kendi içinde ne kadar tutarlı olduğunu gösteren kolay bir
+kontrol senaryosudur. Firemaker'ın kılıklı metni için literatürde bildirilen sonuçlar [2], [3]
+kılıklı metin üzerinden elde edilmiştir; doğal referanstan kılıklı sorguya eşleştirmenin
+(A senaryosu) bu veri setinde ayrı bir senaryo olarak raporlandığı bir çalışmaya
+rastlanmamıştır.
 
 C senaryosunda iki yarı **tek bir piksel bile paylaşmaz:** üst yarıya yalnızca tamamen
 ortanın üstünde kalan, alt yarıya yalnızca tamamen ortanın altında kalan yamalar alınır.
@@ -95,12 +95,14 @@ olabileceğinden yalnızca C başarısı benzer yöntemler arasında karşılaş
 
 ## 7. Sızıntı önlemleri (özet)
 
-1. Kılıklı sayfa (p3) **eğitimde ve model seçiminde hiç kullanılmaz**; yalnızca test sorgusudur.
+1. Kılıklı sayfa (p3) **model eğitiminde hiç kullanılmaz**. Test yazarlarının p3 sayfası yalnızca test sorgusudur.
 2. Bölme yazar-ayrıktır; test yazarları eğitimde hiç görülmez.
 3. Kişisel bilgi içeren başlık bölgesi kırpılır.
 4. A, B, D senaryolarında referans ve sorgu farklı sayfalardan gelir; C'de iki yarı örtüşmez.
-5. Model seçimi yalnızca doğrulama yazarlarında, kılık içermeyen senaryolarla yapılır.
-   Test sonuçları hiçbir ayar kararında kullanılmaz.
+5. Model ve yöntem seçimi yalnızca doğrulama yazarlarında yapılır. Rapor 2'de seçim kılık
+   içermeyen senaryolarla yapılmıştır; final aşamasında test zamanı yönteminin seçimi ve kılıklı
+   veriyle LR kalibrasyonu 20 doğrulama yazarının p3 sayfasıyla yapılmıştır. Test sonuçları hiçbir
+   ayar veya seçim kararında kullanılmaz; seçilen sistem testte bir kez değerlendirilir.
 6. Normalizasyon istatistikleri test verisinden hesaplanmaz.
 7. Kopya sayfa içeren yazarlar gerekçesiyle dışlanır.
 
@@ -117,4 +119,3 @@ olabileceğinden yalnızca C başarısı benzer yöntemler arasında karşılaş
 [2] L. Schomaker, K. Franke ve M. Bulacu, "Using codebooks of fragmented connected-component contours in forensic and historic writer identification," Pattern Recognition Letters, cilt. 28, no. 6, ss. 719–727, 2007, doi: 10.1016/j.patrec.2006.08.005.
 [3] D. Bertolini, L. S. Oliveira, E. J. R. Justino ve R. Sabourin, "Assessing textural features for writer identification on different writing styles and forgeries," 22nd Int. Conf. on Pattern Recognition (ICPR), Stockholm, 2014, ss. 268–272, doi: 10.1109/ICPR.2014.55.
 [4] D. Bertolini Gonçalves, "Identificação e verificação de escritores usando características texturais e dissimilaridade," Doktora tezi, Universidade Federal do Paraná, Curitiba, 2014.
-[5] D. Bertolini, kişisel iletişim (e-posta), 19.11.2026.
