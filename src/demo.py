@@ -2,7 +2,7 @@
   (1) şüpheli sıralaması + tahmini kılık + uyarı,
   (2) doğrulama: "bu yazı bu kişiye mi ait?" sorusuna olabilirlik oranı (LR) ile cevap.
 
-Final sistem (doğrulama kümesinde seçildi, Rapor 4): iki görsel modelin birleşimi (hib_cnn_s1 + hib_cnn_s2)
+Final sistem (doğrulama kümesinde seçildi): iki görsel modelin birleşimi (hib_cnn_s1 + hib_cnn_el_s1)
 + stil başıyla adaydan bağımsız kılık geri alma (sorgu sayfası, galerinin ortalama stiline doğru ters dönüşümle
 düzeltilir). İstenirse --ckpts ile hibrit modeller de verilebilir.
 
@@ -323,7 +323,7 @@ def build_ui(sysm):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt_dir", required=True)
-    ap.add_argument("--ckpts", default="hib_cnn_s1,hib_cnn_s2", help="final sistem: iki görsel model")
+    ap.add_argument("--ckpts", default="hib_cnn_s1,hib_cnn_el_s1", help="final sistem: iki görsel model (biri elastik)")
     ap.add_argument("--patches", default="data/patches_v1")
     ap.add_argument("--graphs", default="data/graphs_v1")
     ap.add_argument("--root", default="data/firemaker/firemaker/300dpi")
